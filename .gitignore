@@ -1,0 +1,55 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Files for the ART/Dalvik VM
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+release/
+app/release/
+/build
+app/build/
+app/schemas/
+
+# Gradle & Kotlin caches
+.gradle/
+.kotlin/
+
+# Local configuration
+local.properties
+/local.properties
+key.properties
+
+# Keystore & signing credentials
+*.jks
+*.keystore
+
+# IntelliJ / Android Studio
+*.iml
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/deviceManager.xml
+/.idea/shelf
+
+# Native / External build
+/captures
+.externalNativeBuild
+.cxx
+
+# OS & crash logs
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
+hs_err_pid*
