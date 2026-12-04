@@ -1,5 +1,10 @@
 package com.finter.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -41,6 +47,7 @@ private enum class KeyRole {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CalculatorKeypad(
+    isCalculatorOnly: Boolean,
     onDigit: (Char) -> Unit,
     onDoubleZero: () -> Unit,
     onDecimal: () -> Unit,
@@ -50,10 +57,79 @@ fun CalculatorKeypad(
     onClear: () -> Unit,
     onEquals: () -> Unit,
     modifier: Modifier = Modifier,
-    keyHeight: Dp = 66.dp,
+    keyHeight: Dp = 64.dp,
 ) {
     val haptics = LocalHapticFeedback.current
     val spacing = 10.dp
+
+    val operatorShape = remember {
+        ButtonShapes(
+            shape = CircleShape,
+            pressedShape = RoundedCornerShape(18.dp),
+        )
+    }
+    val utilityShape = remember {
+        ButtonShapes(
+            shape = RoundedCornerShape(22.dp),
+            pressedShape = CircleShape,
+        )
+    }
+    val equalsShape = remember {
+        ButtonShapes(
+            shape = RoundedCornerShape(22.dp),
+            pressedShape = CircleShape,
+        )
+    }
+    val numericShape = ButtonDefaults.shapesFor(keyHeight)
+
+    val handleDigit: (Char) -> Unit = remember(haptics, onDigit) {
+        { digit ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDigit(digit)
+        }
+    }
+    val handleOperator: (CalcOperator) -> Unit = remember(haptics, onOperator) {
+        { op ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onOperator(op)
+        }
+    }
+    val handleClear: () -> Unit = remember(haptics, onClear) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onClear()
+        }
+    }
+    val handleBackspace: () -> Unit = remember(haptics, onBackspace) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onBackspace()
+        }
+    }
+    val handlePercent: () -> Unit = remember(haptics, onPercent) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onPercent()
+        }
+    }
+    val handleDoubleZero: () -> Unit = remember(haptics, onDoubleZero) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDoubleZero()
+        }
+    }
+    val handleDecimal: () -> Unit = remember(haptics, onDecimal) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDecimal()
+        }
+    }
+    val handleEquals: () -> Unit = remember(haptics, onEquals) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onEquals()
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -67,22 +143,17 @@ fun CalculatorKeypad(
             KeypadButton(
                 label = "AC",
                 role = KeyRole.UTILITY,
+                shapes = utilityShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onClear()
-                },
+                onClick = handleClear,
             )
             KeypadIconButton(
                 role = KeyRole.UTILITY,
+                shapes = utilityShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                contentDescription = "Backspace",
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onBackspace()
-                },
+                onClick = handleBackspace,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Backspace,
@@ -93,22 +164,18 @@ fun CalculatorKeypad(
             KeypadButton(
                 label = "%",
                 role = KeyRole.UTILITY,
+                shapes = utilityShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onPercent()
-                },
+                onClick = handlePercent,
             )
             KeypadButton(
                 label = "÷",
                 role = KeyRole.OPERATOR,
+                shapes = operatorShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOperator(CalcOperator.DIVIDE)
-                },
+                onClick = { handleOperator(CalcOperator.DIVIDE) },
             )
         }
 
@@ -117,27 +184,16 @@ fun CalculatorKeypad(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            listOf('7', '8', '9').forEach { digit ->
-                KeypadButton(
-                    label = digit.toString(),
-                    role = KeyRole.NUMERIC,
-                    height = keyHeight,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onDigit(digit)
-                    },
-                )
-            }
+            KeypadButton("7", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('7') }, Modifier.weight(1f))
+            KeypadButton("8", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('8') }, Modifier.weight(1f))
+            KeypadButton("9", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('9') }, Modifier.weight(1f))
             KeypadButton(
                 label = "×",
                 role = KeyRole.OPERATOR,
+                shapes = operatorShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOperator(CalcOperator.MULTIPLY)
-                },
+                onClick = { handleOperator(CalcOperator.MULTIPLY) },
             )
         }
 
@@ -146,27 +202,16 @@ fun CalculatorKeypad(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            listOf('4', '5', '6').forEach { digit ->
-                KeypadButton(
-                    label = digit.toString(),
-                    role = KeyRole.NUMERIC,
-                    height = keyHeight,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onDigit(digit)
-                    },
-                )
-            }
+            KeypadButton("4", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('4') }, Modifier.weight(1f))
+            KeypadButton("5", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('5') }, Modifier.weight(1f))
+            KeypadButton("6", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('6') }, Modifier.weight(1f))
             KeypadButton(
                 label = "−",
                 role = KeyRole.OPERATOR,
+                shapes = operatorShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOperator(CalcOperator.SUBTRACT)
-                },
+                onClick = { handleOperator(CalcOperator.SUBTRACT) },
             )
         }
 
@@ -175,27 +220,16 @@ fun CalculatorKeypad(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            listOf('1', '2', '3').forEach { digit ->
-                KeypadButton(
-                    label = digit.toString(),
-                    role = KeyRole.NUMERIC,
-                    height = keyHeight,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onDigit(digit)
-                    },
-                )
-            }
+            KeypadButton("1", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('1') }, Modifier.weight(1f))
+            KeypadButton("2", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('2') }, Modifier.weight(1f))
+            KeypadButton("3", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('3') }, Modifier.weight(1f))
             KeypadButton(
                 label = "+",
                 role = KeyRole.OPERATOR,
+                shapes = operatorShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOperator(CalcOperator.ADD)
-                },
+                onClick = { handleOperator(CalcOperator.ADD) },
             )
         }
 
@@ -204,43 +238,15 @@ fun CalculatorKeypad(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            KeypadButton(
-                label = "00",
-                role = KeyRole.NUMERIC,
-                height = keyHeight,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onDoubleZero()
-                },
-            )
-            KeypadButton(
-                label = "0",
-                role = KeyRole.NUMERIC,
-                height = keyHeight,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onDigit('0')
-                },
-            )
-            KeypadButton(
-                label = ".",
-                role = KeyRole.NUMERIC,
-                height = keyHeight,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onDecimal()
-                },
-            )
+            KeypadButton("00", KeyRole.NUMERIC, numericShape, keyHeight, handleDoubleZero, Modifier.weight(1f))
+            KeypadButton("0", KeyRole.NUMERIC, numericShape, keyHeight, { handleDigit('0') }, Modifier.weight(1f))
+            KeypadButton(".", KeyRole.NUMERIC, numericShape, keyHeight, handleDecimal, Modifier.weight(1f))
             EqualsExpressiveButton(
+                showCheckBadge = !isCalculatorOnly,
+                shapes = equalsShape,
                 height = keyHeight,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onEquals()
-                },
+                onClick = handleEquals,
             )
         }
     }
@@ -251,12 +257,12 @@ fun CalculatorKeypad(
 private fun KeypadButton(
     label: String,
     role: KeyRole,
+    shapes: ButtonShapes,
     height: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val (container, content) = colorsForRole(role)
-    val shapes = shapesForRole(role, height)
 
     Button(
         onClick = onClick,
@@ -284,8 +290,8 @@ private fun KeypadButton(
 @Composable
 private fun KeypadIconButton(
     role: KeyRole,
+    shapes: ButtonShapes,
     height: Dp,
-    contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: @Composable () -> Unit,
@@ -293,7 +299,7 @@ private fun KeypadIconButton(
     val (container, content) = colorsForRole(role)
     Button(
         onClick = onClick,
-        shapes = shapesForRole(role, height),
+        shapes = shapes,
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
             contentColor = content,
@@ -308,16 +314,16 @@ private fun KeypadIconButton(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EqualsExpressiveButton(
+    showCheckBadge: Boolean,
+    shapes: ButtonShapes,
     height: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val motion = MaterialTheme.motionScheme
     Button(
         onClick = onClick,
-        shapes = ButtonShapes(
-            shape = RoundedCornerShape(22.dp),
-            pressedShape = CircleShape,
-        ),
+        shapes = shapes,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -330,12 +336,20 @@ private fun EqualsExpressiveButton(
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
         )
-        Spacer(modifier = Modifier.size(2.dp))
-        Icon(
-            imageVector = Icons.Rounded.Check,
-            contentDescription = "Evaluate and categorize",
-            modifier = Modifier.size(16.dp),
-        )
+        AnimatedVisibility(
+            visible = showCheckBadge,
+            enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec()),
+            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec()),
+        ) {
+            Row {
+                Spacer(modifier = Modifier.size(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Evaluate and categorize",
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }
 
@@ -345,18 +359,4 @@ private fun colorsForRole(role: KeyRole): Pair<Color, Color> = when (role) {
     KeyRole.UTILITY -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     KeyRole.OPERATOR -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
     KeyRole.EQUALS -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun shapesForRole(role: KeyRole, height: Dp): ButtonShapes = when (role) {
-    KeyRole.OPERATOR -> ButtonShapes(
-        shape = CircleShape,
-        pressedShape = RoundedCornerShape(18.dp),
-    )
-    KeyRole.UTILITY -> ButtonShapes(
-        shape = RoundedCornerShape(22.dp),
-        pressedShape = CircleShape,
-    )
-    else -> ButtonDefaults.shapesFor(height)
 }

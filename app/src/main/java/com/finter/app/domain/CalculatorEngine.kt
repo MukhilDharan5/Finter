@@ -112,7 +112,7 @@ object CalculatorEngine {
     fun backspace(expression: String): String {
         if (expression.isEmpty() || expression == "0") return "0"
         val updated = expression.dropLast(1)
-        return if (updated.isEmpty() || updated == "-") "0" else updated
+        return if (updated.isEmpty() || updated == "-" || updated == "−") "0" else updated
     }
 
     fun hasOperators(expression: String): Boolean {
@@ -125,7 +125,9 @@ object CalculatorEngine {
     }
 
     fun formatForDisplay(value: BigDecimal, maxFractionDigits: Int = 2): String {
+        if (value.compareTo(BigDecimal.ZERO) == 0) return "0"
         val scaled = value.setScale(maxFractionDigits, RoundingMode.HALF_UP).stripTrailingZeros()
+        if (scaled.compareTo(BigDecimal.ZERO) == 0) return "0"
         val plain = scaled.toPlainString()
         return if (plain == "-0") "0" else plain
     }

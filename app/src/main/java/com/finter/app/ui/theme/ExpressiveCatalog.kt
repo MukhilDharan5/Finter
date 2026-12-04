@@ -88,6 +88,10 @@ object ExpressiveCatalog {
         0xFF5C6BC0,
     )
 
+    private val iconCache: Map<String, ImageVector> by lazy {
+        iconChoices.associate { it.key to it.vector }
+    }
+
     fun polygonFor(shapeKey: String): RoundedPolygon = when (shapeKey) {
         "cookie9" -> MaterialShapes.Cookie9Sided
         "clover4" -> MaterialShapes.Clover4Leaf
@@ -109,7 +113,7 @@ object ExpressiveCatalog {
     }
 
     fun iconFor(iconKey: String): ImageVector {
-        return iconChoices.firstOrNull { it.key == iconKey }?.vector ?: Icons.Rounded.Restaurant
+        return iconCache[iconKey] ?: Icons.Rounded.Restaurant
     }
 
     fun colorFromHex(colorHex: Long): Color = Color(colorHex)

@@ -33,6 +33,11 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
+enum class AppMode {
+    CALCULATOR,
+    TRACKER,
+}
+
 enum class AppDestination {
     CALCULATOR,
     LEDGER,
@@ -50,6 +55,8 @@ data class CalculatorUiState(
     val expression: String = "0",
     val livePreviewText: String? = null,
     val errorMessage: String? = null,
+    val justEvaluated: Boolean = false,
+    val evaluatedFormulaText: String? = null,
     val transactionType: TransactionType = TransactionType.EXPENSE,
     val pendingAmountMinorUnits: Long = 0L,
     val pendingFormattedAmount: String = "",
@@ -84,6 +91,9 @@ class MainViewModel(
 ) : ViewModel() {
 
     val settings: StateFlow<VaultSettings> = repository.settings
+
+    private val _appMode = MutableStateFlow(AppMode.TRACKER)
+    val appMode: StateFlow<AppMode> = _appMode.asStateFlow()
 
     private val _destination = MutableStateFlow(AppDestination.CALCULATOR)
     val destination: StateFlow<AppDestination> = _destination.asStateFlow()
@@ -184,6 +194,41 @@ class MainViewModel(
         }
     }
 
+    fun setAppMode(mode: AppMode) {
+        if (_appMode.value == mode) return
+        _appMode.value = mode
+
+        if (mode == AppMode.CALCULATOR) {
+            _calculatorState.update { current ->
+                val expr = current.expression
+                current.copy(
+                    stage = CalculatorStage.CALCULATOR,
+                    livePreviewText = computeLivePreview(expr, calculatorOnly = true),
+                    errorMessage = null,
+                    justEvaluated = false,
+                    evaluatedFormulaText = null,
+                )
+            }
+        } else {
+            _destination.value = AppDestination.CALCULATOR
+            _calculatorState.update { current ->
+                val rawExpr = current.expression
+                val sanitizedExpr = when (val res = CalculatorEngine.evaluate(rawExpr)) {
+                    is EvaluationResult.Success -> if (res.value < BigDecimal.ZERO) "0" else rawExpr
+                    is EvaluationResult.Error -> "0"
+                }
+                current.copy(
+                    stage = CalculatorStage.CALCULATOR,
+                    expression = sanitizedExpr,
+                    livePreviewText = computeLivePreview(sanitizedExpr, calculatorOnly = false),
+                    errorMessage = null,
+                    justEvaluated = false,
+                    evaluatedFormulaText = null,
+                )
+            }
+        }
+    }
+
     fun navigateTo(destination: AppDestination) {
         _destination.value = destination
         if (destination == AppDestination.VAULT) {
@@ -208,27 +253,27 @@ class MainViewModel(
     }
 
     fun onDigit(digit: Char) {
-        updateExpression { CalculatorEngine.appendDigit(it, digit) }
+        updateExpression(resetIfJustEvaluated = true) { CalculatorEngine.appendDigit(it, digit) }
     }
 
     fun onDoubleZero() {
-        updateExpression { CalculatorEngine.appendDoubleZero(it) }
+        updateExpression(resetIfJustEvaluated = true) { CalculatorEngine.appendDoubleZero(it) }
     }
 
     fun onDecimal() {
-        updateExpression { CalculatorEngine.appendDecimal(it) }
+        updateExpression(resetIfJustEvaluated = true) { CalculatorEngine.appendDecimal(it) }
     }
 
     fun onOperator(operator: CalcOperator) {
-        updateExpression { CalculatorEngine.appendOperator(it, operator) }
+        updateExpression(resetIfJustEvaluated = false) { CalculatorEngine.appendOperator(it, operator) }
     }
 
     fun onPercent() {
-        updateExpression { CalculatorEngine.appendPercent(it) }
+        updateExpression(resetIfJustEvaluated = false) { CalculatorEngine.appendPercent(it) }
     }
 
     fun onBackspace() {
-        updateExpression { CalculatorEngine.backspace(it) }
+        updateExpression(resetIfJustEvaluated = false) { CalculatorEngine.backspace(it) }
     }
 
     fun onClear() {
@@ -237,6 +282,8 @@ class MainViewModel(
                 expression = "0",
                 livePreviewText = null,
                 errorMessage = null,
+                justEvaluated = false,
+                evaluatedFormulaText = null,
             )
         }
     }
@@ -253,11 +300,35 @@ class MainViewModel(
 
     fun onEqualsPressed() {
         val current = _calculatorState.value
+        val isCalculatorOnly = _appMode.value == AppMode.CALCULATOR
+
         when (val result = CalculatorEngine.evaluate(current.expression)) {
             is EvaluationResult.Error -> {
                 _calculatorState.update { it.copy(errorMessage = result.message) }
             }
             is EvaluationResult.Success -> {
+                if (isCalculatorOnly) {
+                    val formatted = CalculatorEngine.formatForDisplay(
+                        value = result.value,
+                        maxFractionDigits = CALCULATOR_MAX_FRACTION_DIGITS,
+                    )
+                    val formula = if (CalculatorEngine.hasOperators(current.expression)) {
+                        current.expression
+                    } else {
+                        null
+                    }
+                    _calculatorState.update {
+                        it.copy(
+                            expression = formatted,
+                            livePreviewText = null,
+                            errorMessage = null,
+                            justEvaluated = true,
+                            evaluatedFormulaText = formula,
+                        )
+                    }
+                    return
+                }
+
                 val currency = CurrencyCatalog.findByCode(settings.value.currencyCode)
                 if (result.value <= BigDecimal.ZERO) {
                     val formattedNum = CalculatorEngine.formatForDisplay(result.value, currency.fractionDigits)
@@ -295,6 +366,8 @@ class MainViewModel(
                         expression = normalizedNumber,
                         livePreviewText = null,
                         errorMessage = null,
+                        justEvaluated = false,
+                        evaluatedFormulaText = null,
                         pendingAmountMinorUnits = minorUnits,
                         pendingFormattedAmount = formattedAmount,
                         pendingExpression = if (hadOperators) current.expression else null,
@@ -474,6 +547,10 @@ class MainViewModel(
 
     fun setCurrency(code: String) {
         repository.updateSettings { it.copy(currencyCode = code) }
+        val isCalcOnly = _appMode.value == AppMode.CALCULATOR
+        _calculatorState.update { current ->
+            current.copy(livePreviewText = computeLivePreview(current.expression, isCalcOnly))
+        }
     }
 
     fun setBiometricLock(enabled: Boolean) {
@@ -495,31 +572,51 @@ class MainViewModel(
         return repository.buildCsvExport(allTransactions.value)
     }
 
-    private fun updateExpression(transform: (String) -> String) {
+    private fun updateExpression(
+        resetIfJustEvaluated: Boolean,
+        transform: (String) -> String,
+    ) {
         val current = _calculatorState.value
-        if (current.stage != CalculatorStage.CALCULATOR) return
+        val isCalcOnly = _appMode.value == AppMode.CALCULATOR
+        if (!isCalcOnly && current.stage != CalculatorStage.CALCULATOR) return
 
-        val nextExpr = transform(current.expression)
-        val currency = CurrencyCatalog.findByCode(settings.value.currencyCode)
-        val preview = if (CalculatorEngine.hasOperators(nextExpr)) {
-            when (val res = CalculatorEngine.evaluate(nextExpr)) {
-                is EvaluationResult.Success -> {
-                    val formatted = CalculatorEngine.formatForDisplay(res.value, currency.fractionDigits)
-                    "= ${currency.symbol}$formatted"
-                }
-                is EvaluationResult.Error -> null
-            }
+        val baseExpr = if (isCalcOnly && resetIfJustEvaluated && current.justEvaluated) {
+            "0"
         } else {
-            null
+            current.expression
         }
+        val nextExpr = transform(baseExpr)
+        val preview = computeLivePreview(nextExpr, calculatorOnly = isCalcOnly)
 
         _calculatorState.update {
             it.copy(
                 expression = nextExpr,
                 livePreviewText = preview,
                 errorMessage = null,
+                justEvaluated = false,
+                evaluatedFormulaText = null,
             )
         }
+    }
+
+    private fun computeLivePreview(
+        expression: String,
+        calculatorOnly: Boolean,
+    ): String? {
+        if (!CalculatorEngine.hasOperators(expression)) return null
+        val res = CalculatorEngine.evaluate(expression) as? EvaluationResult.Success ?: return null
+        return if (calculatorOnly) {
+            val formatted = CalculatorEngine.formatForDisplay(res.value, CALCULATOR_MAX_FRACTION_DIGITS)
+            "= $formatted"
+        } else {
+            val currency = CurrencyCatalog.findByCode(settings.value.currencyCode)
+            val formatted = CalculatorEngine.formatForDisplay(res.value, currency.fractionDigits)
+            "= ${currency.symbol}$formatted"
+        }
+    }
+
+    companion object {
+        private const val CALCULATOR_MAX_FRACTION_DIGITS = 8
     }
 
     class Factory(private val repository: FinanceRepository) : ViewModelProvider.Factory {

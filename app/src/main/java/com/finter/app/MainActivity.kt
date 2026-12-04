@@ -13,13 +13,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,11 +35,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
@@ -45,6 +57,8 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,14 +67,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.finter.app.domain.CurrencyCatalog
 import com.finter.app.security.BiometricLockHelper
 import com.finter.app.ui.AppDestination
+import com.finter.app.ui.AppMode
 import com.finter.app.ui.CalculatorStage
 import com.finter.app.ui.MainViewModel
 import com.finter.app.ui.components.VaultLockOverlay
@@ -160,6 +184,12 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+private enum class ShellView {
+    CALC_OR_LOGGER,
+    LEDGER,
+    VAULT,
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FinterMainShell(
@@ -167,6 +197,7 @@ private fun FinterMainShell(
     onEnableBiometric: (Boolean) -> Unit,
     onExportCsvComplete: (String) -> Unit,
 ) {
+    val appMode by viewModel.appMode.collectAsStateWithLifecycle()
     val destination by viewModel.destination.collectAsStateWithLifecycle()
     val calculatorState by viewModel.calculatorState.collectAsStateWithLifecycle()
     val activeCategories by viewModel.activeCategories.collectAsStateWithLifecycle()
@@ -211,10 +242,24 @@ private fun FinterMainShell(
     }
 
     val motion = MaterialTheme.motionScheme
-    val showFloatingToolbar = !(
+    val isLoggerSubStage = appMode == AppMode.TRACKER &&
         destination == AppDestination.CALCULATOR &&
-            calculatorState.stage == CalculatorStage.CATEGORY_PICKER
-        )
+        calculatorState.stage != CalculatorStage.CALCULATOR
+
+    val showTopBar = !isLoggerSubStage
+    val showFloatingToolbar = appMode == AppMode.TRACKER && !isLoggerSubStage
+
+    // Keep CalculatorLoggerScreen mounted as a single view across Calc <-> Tracker switches
+    val activeShellView = when {
+        appMode == AppMode.CALCULATOR -> ShellView.CALC_OR_LOGGER
+        destination == AppDestination.CALCULATOR -> ShellView.CALC_OR_LOGGER
+        destination == AppDestination.LEDGER -> ShellView.LEDGER
+        else -> ShellView.VAULT
+    }
+
+    val todayFormatted = remember(todaySpent, settings.currencyCode) {
+        CurrencyCatalog.formatMinorUnits(todaySpent, settings.currencyCode)
+    }
 
     Scaffold(
         snackbarHost = {
@@ -223,29 +268,27 @@ private fun FinterMainShell(
                 modifier = Modifier
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(bottom = 80.dp),
+                    .padding(bottom = if (showFloatingToolbar) 80.dp else 16.dp),
             )
         },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
-                targetState = destination,
+                targetState = activeShellView,
                 transitionSpec = {
-                    val effects = motion.defaultEffectsSpec<Float>()
+                    val effects = motion.fastEffectsSpec<Float>()
                     fadeIn(effects).togetherWith(fadeOut(effects))
                 },
-                label = "mainDestinationTransition",
+                label = "mainShellTransition",
                 modifier = Modifier.fillMaxSize(),
-            ) { currentDest ->
-                when (currentDest) {
-                    AppDestination.CALCULATOR -> {
+            ) { currentView ->
+                when (currentView) {
+                    ShellView.CALC_OR_LOGGER -> {
                         CalculatorLoggerScreen(
+                            isCalculatorOnly = appMode == AppMode.CALCULATOR,
                             uiState = calculatorState,
                             categories = activeCategories,
                             currencyCode = settings.currencyCode,
-                            todaySpentMinorUnits = todaySpent,
                             instantLogEnabled = settings.instantLogOnCategoryTap,
                             systemBarsPadding = innerPadding,
                             onDigit = viewModel::onDigit,
@@ -265,12 +308,10 @@ private fun FinterMainShell(
                             onCreateCategory = { name, iconKey, shapeKey, colorHex, type ->
                                 viewModel.createCategory(name, iconKey, shapeKey, colorHex, type)
                             },
-                            onOpenVaultSecurity = { viewModel.navigateTo(AppDestination.VAULT) },
-                            onOpenLedger = { viewModel.navigateTo(AppDestination.LEDGER) },
                         )
                     }
 
-                    AppDestination.LEDGER -> {
+                    ShellView.LEDGER -> {
                         LedgerScreen(
                             uiState = ledgerState,
                             categories = allCategories,
@@ -285,7 +326,7 @@ private fun FinterMainShell(
                         )
                     }
 
-                    AppDestination.VAULT -> {
+                    ShellView.VAULT -> {
                         VaultSecurityScreen(
                             settings = settings,
                             securityInfo = securityInfo,
@@ -317,15 +358,106 @@ private fun FinterMainShell(
                 }
             }
 
-            StatusBarProtection()
+            TopHeaderScrim(showExtended = showTopBar)
 
-            // Expressive Floating Toolbar dock
+            // Persistent Top Bar with Top-Right Calculator / Financial Tracker Toggle
+            AnimatedVisibility(
+                visible = showTopBar,
+                enter = fadeIn(motion.fastEffectsSpec()),
+                exit = fadeOut(motion.fastEffectsSpec()),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Clean context header on the left
+                    AnimatedContent(
+                        targetState = Pair(appMode, destination),
+                        transitionSpec = {
+                            fadeIn(motion.fastEffectsSpec())
+                                .togetherWith(fadeOut(motion.fastEffectsSpec()))
+                        },
+                        label = "topLeftContext",
+                    ) { (mode, dest) ->
+                        when {
+                            mode == AppMode.CALCULATOR -> {
+                                Text(
+                                    text = "Calculator",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            dest == AppDestination.LEDGER -> {
+                                Text(
+                                    text = "Ledger",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            dest == AppDestination.VAULT -> {
+                                Text(
+                                    text = "Vault",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            else -> {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { viewModel.navigateTo(AppDestination.LEDGER) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                            contentDescription = "Today's spend",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Text(
+                                            text = "Today $todayFormatted",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CalcTrackerToggle(
+                        mode = appMode,
+                        onModeSelected = viewModel::setAppMode,
+                    )
+                }
+            }
+
+            // Clean 3-tab Floating Toolbar Dock (Tracker mode only)
             AnimatedVisibility(
                 visible = showFloatingToolbar,
-                enter = slideInVertically(motion.defaultSpatialSpec()) { it } +
-                    fadeIn(motion.defaultEffectsSpec()),
-                exit = slideOutVertically(motion.defaultSpatialSpec()) { it } +
-                    fadeOut(motion.defaultEffectsSpec()),
+                enter = slideInVertically(
+                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                ) { it } + fadeIn(motion.fastEffectsSpec()),
+                exit = slideOutVertically(
+                    spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+                ) { it } + fadeOut(motion.fastEffectsSpec()),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = innerPadding.calculateBottomPadding() + 12.dp),
@@ -334,30 +466,6 @@ private fun FinterMainShell(
                 HorizontalFloatingToolbar(
                     expanded = true,
                     colors = toolbarColors,
-                    floatingActionButton = {
-                        FloatingToolbarDefaults.VibrantFloatingActionButton(
-                            onClick = {
-                                if (destination != AppDestination.CALCULATOR) {
-                                    viewModel.navigateTo(AppDestination.CALCULATOR)
-                                } else {
-                                    viewModel.navigateTo(AppDestination.LEDGER)
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (destination == AppDestination.CALCULATOR) {
-                                    Icons.Rounded.ReceiptLong
-                                } else {
-                                    Icons.Rounded.Calculate
-                                },
-                                contentDescription = if (destination == AppDestination.CALCULATOR) {
-                                    "Open ledger"
-                                } else {
-                                    "Open calculator"
-                                },
-                            )
-                        }
-                    },
                 ) {
                     IconButton(
                         onClick = { viewModel.navigateTo(AppDestination.CALCULATOR) },
@@ -376,9 +484,11 @@ private fun FinterMainShell(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Calculate,
-                            contentDescription = "Calculator",
+                            contentDescription = "Logger",
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(4.dp))
 
                     IconButton(
                         onClick = { viewModel.navigateTo(AppDestination.LEDGER) },
@@ -396,10 +506,12 @@ private fun FinterMainShell(
                         ),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ReceiptLong,
+                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                             contentDescription = "Ledger",
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(4.dp))
 
                     IconButton(
                         onClick = { viewModel.navigateTo(AppDestination.VAULT) },
@@ -418,7 +530,7 @@ private fun FinterMainShell(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Lock,
-                            contentDescription = "Vault security",
+                            contentDescription = "Vault",
                         )
                     }
                 }
@@ -427,23 +539,135 @@ private fun FinterMainShell(
     }
 }
 
+/**
+ * Fluid top-right mode toggle switching between pure Calculator and Financial Tracker.
+ * Indicator slides purely in the draw phase for 120fps responsiveness.
+ */
 @Composable
-private fun StatusBarProtection(
+private fun CalcTrackerToggle(
+    mode: AppMode,
+    onModeSelected: (AppMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val slideFraction = animateFloatAsState(
+        targetValue = if (mode == AppMode.CALCULATOR) 0f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.85f,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "modeToggleSlide",
+    )
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val pillColor = MaterialTheme.colorScheme.primary
+    val activeContent = MaterialTheme.colorScheme.onPrimary
+    val inactiveContent = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = modifier
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .drawBehind {
+                val inset = 3.dp.toPx()
+                val pillWidth = (size.width - inset * 2f) / 2f
+                val pillHeight = size.height - inset * 2f
+                val x = inset + pillWidth * slideFraction.value
+                drawRoundRect(
+                    color = pillColor,
+                    topLeft = Offset(x, inset),
+                    size = Size(pillWidth, pillHeight),
+                    cornerRadius = CornerRadius(pillHeight / 2f, pillHeight / 2f),
+                )
+            }
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val calcSelected = mode == AppMode.CALCULATOR
+        Row(
+            modifier = Modifier
+                .width(78.dp)
+                .height(32.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    if (!calcSelected) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onModeSelected(AppMode.CALCULATOR)
+                    }
+                },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Calculate,
+                contentDescription = "Calculator mode",
+                tint = if (calcSelected) activeContent else inactiveContent,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "Calc",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (calcSelected) activeContent else inactiveContent,
+            )
+        }
+
+        val trackerSelected = mode == AppMode.TRACKER
+        Row(
+            modifier = Modifier
+                .width(78.dp)
+                .height(32.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    if (!trackerSelected) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onModeSelected(AppMode.TRACKER)
+                    }
+                },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AccountBalanceWallet,
+                contentDescription = "Financial tracker mode",
+                tint = if (trackerSelected) activeContent else inactiveContent,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "Tracker",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (trackerSelected) activeContent else inactiveContent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopHeaderScrim(
+    showExtended: Boolean,
     color: Color = MaterialTheme.colorScheme.surface,
 ) {
-    val height = with(LocalDensity.current) {
-        (WindowInsets.statusBars.getTop(this) * 1.15f).toDp()
+    val statusBarHeight = with(LocalDensity.current) {
+        WindowInsets.statusBars.getTop(this).toDp()
     }
-    if (height > 0.dp) {
+    val scrimHeight = if (showExtended) statusBarHeight + 66.dp else statusBarHeight * 1.15f
+    if (scrimHeight > 0.dp) {
         Spacer(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(height)
+                .height(scrimHeight)
                 .background(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            color.copy(alpha = 0.92f),
-                            color.copy(alpha = 0.65f),
+                            color.copy(alpha = 0.96f),
+                            color.copy(alpha = 0.84f),
                             Color.Transparent,
                         ),
                     ),

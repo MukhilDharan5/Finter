@@ -79,4 +79,18 @@ class CalculatorEngineTest {
         assertTrue(CalculatorEngine.hasOperators("42.50+3"))
         assertTrue(CalculatorEngine.hasOperators("50%"))
     }
+
+    @Test
+    fun `calculator mode supports negative results and high-precision division`() {
+        val negative = CalculatorEngine.evaluate("10−25")
+        assertTrue(negative is EvaluationResult.Success)
+        assertEquals("-15", CalculatorEngine.formatForDisplay((negative as EvaluationResult.Success).value, 8))
+
+        val division = CalculatorEngine.evaluate("1÷8")
+        assertTrue(division is EvaluationResult.Success)
+        assertEquals("0.125", CalculatorEngine.formatForDisplay((division as EvaluationResult.Success).value, 8))
+
+        assertEquals("0", CalculatorEngine.backspace("-5"))
+        assertEquals("0", CalculatorEngine.backspace("−"))
+    }
 }

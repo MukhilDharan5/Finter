@@ -44,13 +44,22 @@ object CurrencyCatalog {
         }
     }
 
+    private val formatterCache = object : ThreadLocal<MutableMap<String, NumberFormat>>() {
+        override fun initialValue(): MutableMap<String, NumberFormat> = HashMap()
+    }
+
     fun formatBigDecimal(amount: BigDecimal, option: CurrencyOption): String {
-        val formatter = NumberFormat.getCurrencyInstance(Locale.getDefault()).apply {
-            runCatching {
-                currency = Currency.getInstance(option.code)
+        val locale = Locale.getDefault()
+        val cacheKey = "${option.code}:${locale.toLanguageTag()}"
+        val map = formatterCache.get()!!
+        val formatter = map.getOrPut(cacheKey) {
+            NumberFormat.getCurrencyInstance(locale).apply {
+                runCatching {
+                    currency = Currency.getInstance(option.code)
+                }
+                minimumFractionDigits = option.fractionDigits
+                maximumFractionDigits = option.fractionDigits
             }
-            minimumFractionDigits = option.fractionDigits
-            maximumFractionDigits = option.fractionDigits
         }
         return formatter.format(amount)
     }

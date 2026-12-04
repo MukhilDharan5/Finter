@@ -3,21 +3,21 @@ package com.finter.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,13 +35,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -59,10 +58,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,10 +85,10 @@ import com.finter.app.ui.theme.ExpressiveCatalog
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CalculatorLoggerScreen(
+    isCalculatorOnly: Boolean,
     uiState: CalculatorUiState,
     categories: List<CategoryEntity>,
     currencyCode: String,
-    todaySpentMinorUnits: Long,
     instantLogEnabled: Boolean,
     onDigit: (Char) -> Unit,
     onDoubleZero: () -> Unit,
@@ -111,30 +111,34 @@ fun CalculatorLoggerScreen(
         colorHex: Long,
         type: TransactionType,
     ) -> Unit,
-    onOpenVaultSecurity: () -> Unit,
-    onOpenLedger: () -> Unit,
     modifier: Modifier = Modifier,
     systemBarsPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     var showCreateSheet by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = uiState.stage == CalculatorStage.CATEGORY_PICKER) {
+    BackHandler(enabled = !isCalculatorOnly && uiState.stage == CalculatorStage.CATEGORY_PICKER) {
         onBackToCalculator()
     }
 
     val motion = MaterialTheme.motionScheme
     val currency = remember(currencyCode) { CurrencyCatalog.findByCode(currencyCode) }
-    val todayFormatted = remember(todaySpentMinorUnits, currencyCode) {
-        CurrencyCatalog.formatMinorUnits(todaySpentMinorUnits, currencyCode)
-    }
-    val bottomClearance by animateDpAsState(
-        targetValue = if (uiState.stage == CalculatorStage.CATEGORY_PICKER) 12.dp else 92.dp,
-        animationSpec = motion.defaultSpatialSpec(),
-        label = "calculatorBottomClearance",
-    )
     val layoutDirection = LocalLayoutDirection.current
+    val density = LocalDensity.current
 
-    Column(
+    val effectiveStage = if (isCalculatorOnly) CalculatorStage.CALCULATOR else uiState.stage
+    val isCalculatorStage = effectiveStage == CalculatorStage.CALCULATOR
+
+    // Animate dock clearance using pure GPU translationY so the 20 keypad buttons never re-layout
+    val dockLiftFraction by animateFloatAsState(
+        targetValue = if (!isCalculatorOnly && isCalculatorStage) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.88f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "keypadDockLift",
+    )
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .consumeWindowInsets(systemBarsPadding)
@@ -142,308 +146,327 @@ fun CalculatorLoggerScreen(
             .padding(
                 start = systemBarsPadding.calculateStartPadding(layoutDirection) + 16.dp,
                 end = systemBarsPadding.calculateEndPadding(layoutDirection) + 16.dp,
-                top = systemBarsPadding.calculateTopPadding() + 10.dp,
-                bottom = systemBarsPadding.calculateBottomPadding() + bottomClearance,
+                top = systemBarsPadding.calculateTopPadding() + 68.dp,
+                bottom = systemBarsPadding.calculateBottomPadding() + 14.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Top Status Row: Encrypted Vault badge + Today's spend summary
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenVaultSecurity),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = "Encrypted storage active",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "AES-256 Vault",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenLedger),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ReceiptLong,
-                        contentDescription = "Today's spend",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = "Today $todayFormatted",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+        // Compute a rock-solid keyHeight once from the outer viewport height
+        val fixedKeyHeight = remember(maxHeight) {
+            ((maxHeight * 0.48f - 40.dp) / 5f).coerceIn(52.dp, 68.dp)
         }
+        val keypadTotalHeight = fixedKeyHeight * 5 + 40.dp
+        val maxSafeLiftDp = (maxHeight - keypadTotalHeight - 210.dp).coerceIn(0.dp, 76.dp)
+        val dockLiftPx = with(density) { maxSafeLiftDp.toPx() }
 
-        // Hero Display Card (smoothly morphs between Calculator & Category Picker summary)
-        val isCalculatorStage = uiState.stage == CalculatorStage.CALCULATOR
-        val displayFontSize by animateFloatAsState(
-            targetValue = if (isCalculatorStage) 52f else 38f,
-            animationSpec = motion.defaultSpatialSpec(),
-            label = "heroDisplayFontSize",
-        )
-
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = if (isCalculatorStage) {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            } else {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-            },
-            tonalElevation = 2.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(animationSpec = motion.defaultSpatialSpec()),
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = if (isCalculatorStage) 18.dp else 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Hero Display Card — fixed top bar height & preview line prevent layout jumps
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = if (isCalculatorStage) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+                },
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (isCalculatorStage) {
-                        ButtonGroup(
-                            overflowIndicator = {},
-                            modifier = Modifier.fillMaxWidth(0.68f),
-                        ) {
-                            toggleableItem(
-                                checked = uiState.transactionType == TransactionType.EXPENSE,
-                                label = "Expense",
-                                onCheckedChange = {
-                                    if (it) onTransactionTypeChanged(TransactionType.EXPENSE)
-                                },
-                                weight = 1f,
-                            )
-                            toggleableItem(
-                                checked = uiState.transactionType == TransactionType.INCOME,
-                                label = "Income",
-                                onCheckedChange = {
-                                    if (it) onTransactionTypeChanged(TransactionType.INCOME)
-                                },
-                                weight = 1f,
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                        ) {
-                            Text(
-                                text = if (uiState.transactionType == TransactionType.EXPENSE) {
-                                    "Expense"
+                    // Fixed-height context row (Expense/Income in Tracker, formula history in Calc)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        AnimatedContent(
+                            targetState = Pair(isCalculatorOnly, effectiveStage),
+                            transitionSpec = {
+                                fadeIn(motion.fastEffectsSpec())
+                                    .togetherWith(fadeOut(motion.fastEffectsSpec()))
+                            },
+                            label = "heroContextRow",
+                        ) { (calcOnly, stage) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (calcOnly) {
+                                    Text(
+                                        text = uiState.evaluatedFormulaText ?: "Standard",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                } else if (stage == CalculatorStage.CALCULATOR) {
+                                    ButtonGroup(
+                                        overflowIndicator = {},
+                                        modifier = Modifier.fillMaxWidth(0.68f),
+                                    ) {
+                                        toggleableItem(
+                                            checked = uiState.transactionType == TransactionType.EXPENSE,
+                                            label = "Expense",
+                                            onCheckedChange = {
+                                                if (it) onTransactionTypeChanged(TransactionType.EXPENSE)
+                                            },
+                                            weight = 1f,
+                                        )
+                                        toggleableItem(
+                                            checked = uiState.transactionType == TransactionType.INCOME,
+                                            label = "Income",
+                                            onCheckedChange = {
+                                                if (it) onTransactionTypeChanged(TransactionType.INCOME)
+                                            },
+                                            weight = 1f,
+                                        )
+                                    }
                                 } else {
-                                    "Income"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    ) {
+                                        Text(
+                                            text = if (uiState.transactionType == TransactionType.EXPENSE) {
+                                                "Expense"
+                                            } else {
+                                                "Income"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        )
+                                    }
+
+                                    if (stage == CalculatorStage.CATEGORY_PICKER) {
+                                        TextButton(onClick = onBackToCalculator) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Edit amount",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Edit")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Amount / Expression read-out
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        if (!isCalculatorOnly && !isCalculatorStage && uiState.pendingExpression != null) {
+                            Text(
+                                text = uiState.pendingExpression,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
-                        if (uiState.stage == CalculatorStage.CATEGORY_PICKER) {
-                            TextButton(onClick = onBackToCalculator) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit amount",
-                                    modifier = Modifier.size(16.dp),
+                        val displayNumber = if (isCalculatorStage) {
+                            uiState.expression
+                        } else {
+                            uiState.pendingFormattedAmount
+                        }
+                        val scrollState = rememberScrollState()
+                        LaunchedEffect(displayNumber) {
+                            scrollState.scrollTo(scrollState.maxValue)
+                        }
+
+                        val steppedFontSize = when {
+                            displayNumber.length <= 10 -> 48.sp
+                            displayNumber.length <= 14 -> 38.sp
+                            else -> 30.sp
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(scrollState),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AnimatedVisibility(
+                                visible = !isCalculatorOnly && isCalculatorStage,
+                                enter = fadeIn(motion.fastEffectsSpec()) +
+                                    expandHorizontally(motion.fastSpatialSpec()),
+                                exit = fadeOut(motion.fastEffectsSpec()) +
+                                    shrinkHorizontally(motion.fastSpatialSpec()),
+                            ) {
+                                Text(
+                                    text = currency.symbol,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontSize = steppedFontSize,
+                                        lineHeight = (steppedFontSize.value + 6f).sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Edit amount")
+                            }
+
+                            Text(
+                                text = displayNumber,
+                                style = MaterialTheme.typography.displayLarge.copy(
+                                    fontSize = steppedFontSize,
+                                    lineHeight = (steppedFontSize.value + 6f).sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+
+                        // Fixed 24.dp slot for live preview or error — avoids vertical bouncing while typing
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            val sublineText = if (isCalculatorStage) {
+                                uiState.errorMessage ?: uiState.livePreviewText.orEmpty()
+                            } else {
+                                ""
+                            }
+                            if (sublineText.isNotEmpty()) {
+                                Text(
+                                    text = sublineText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (uiState.errorMessage != null) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
-
-                // Amount / Expression read-out
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    if (!isCalculatorStage && uiState.pendingExpression != null) {
-                        Text(
-                            text = uiState.pendingExpression,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    val heroText = if (isCalculatorStage) {
-                        "${currency.symbol}${uiState.expression}"
-                    } else {
-                        uiState.pendingFormattedAmount
-                    }
-
-                    Text(
-                        text = heroText,
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = displayFontSize.sp,
-                            lineHeight = (displayFontSize + 6f).sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                    )
-
-                    AnimatedVisibility(
-                        visible = isCalculatorStage &&
-                            (uiState.livePreviewText != null || uiState.errorMessage != null),
-                    ) {
-                        Text(
-                            text = uiState.errorMessage ?: uiState.livePreviewText.orEmpty(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (uiState.errorMessage != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
             }
-        }
 
-        // Signature Transition Stage:
-        // Keypad smoothly animates downward when `=` is pressed, revealing Category Selection.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            AnimatedContent(
-                targetState = uiState.stage,
-                transitionSpec = {
-                    val spatial = motion.slowSpatialSpec<IntOffset>()
-                    val floatSpatial = motion.slowSpatialSpec<Float>()
-                    val effects = motion.defaultEffectsSpec<Float>()
+            // Stage area: pure GPU transitions without SizeTransform layout thrashing
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                AnimatedContent(
+                    targetState = effectiveStage,
+                    transitionSpec = {
+                        val slideSpec = spring<IntOffset>(
+                            dampingRatio = 0.88f,
+                            stiffness = Spring.StiffnessMedium,
+                        )
+                        val floatSpec = spring<Float>(
+                            dampingRatio = 0.88f,
+                            stiffness = Spring.StiffnessMedium,
+                        )
+                        val effects = motion.fastEffectsSpec<Float>()
 
-                    when {
-                        initialState == CalculatorStage.CALCULATOR &&
-                            targetState == CalculatorStage.CATEGORY_PICKER -> {
-                            (
-                                fadeIn(effects) +
-                                    scaleIn(initialScale = 0.94f, animationSpec = floatSpatial) +
-                                    slideInVertically(animationSpec = spatial) { -it / 6 }
-                                ).togetherWith(
-                                slideOutVertically(animationSpec = spatial) { it } +
-                                    fadeOut(effects),
-                            ).using(SizeTransform(clip = false))
+                        when {
+                            initialState == CalculatorStage.CALCULATOR &&
+                                targetState == CalculatorStage.CATEGORY_PICKER -> {
+                                (
+                                    fadeIn(effects) +
+                                        scaleIn(initialScale = 0.96f, animationSpec = floatSpec) +
+                                        slideInVertically(animationSpec = slideSpec) { it / 6 }
+                                    ).togetherWith(
+                                    slideOutVertically(animationSpec = slideSpec) { it / 3 } +
+                                        fadeOut(effects),
+                                )
+                            }
+                            initialState == CalculatorStage.CATEGORY_PICKER &&
+                                targetState == CalculatorStage.CALCULATOR -> {
+                                (
+                                    slideInVertically(animationSpec = slideSpec) { it / 3 } +
+                                        fadeIn(effects)
+                                    ).togetherWith(
+                                    fadeOut(effects) +
+                                        scaleOut(targetScale = 0.96f, animationSpec = floatSpec) +
+                                        slideOutVertically(animationSpec = slideSpec) { it / 6 },
+                                )
+                            }
+                            else -> {
+                                (
+                                    fadeIn(effects) +
+                                        scaleIn(initialScale = 0.94f, animationSpec = floatSpec)
+                                    ).togetherWith(
+                                    fadeOut(effects) +
+                                        scaleOut(targetScale = 0.94f, animationSpec = floatSpec),
+                                )
+                            }
                         }
-                        initialState == CalculatorStage.CATEGORY_PICKER &&
-                            targetState == CalculatorStage.CALCULATOR -> {
-                            (
-                                slideInVertically(animationSpec = spatial) { it } +
-                                    fadeIn(effects)
-                                ).togetherWith(
-                                fadeOut(effects) +
-                                    scaleOut(targetScale = 0.94f, animationSpec = floatSpatial) +
-                                    slideOutVertically(animationSpec = spatial) { -it / 6 },
-                            ).using(SizeTransform(clip = false))
+                    },
+                    label = "calculatorToCategoryStage",
+                    modifier = Modifier.fillMaxSize(),
+                ) { stage ->
+                    when (stage) {
+                        CalculatorStage.CALCULATOR -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationY = -dockLiftPx * dockLiftFraction
+                                    },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                CalculatorKeypad(
+                                    isCalculatorOnly = isCalculatorOnly,
+                                    onDigit = onDigit,
+                                    onDoubleZero = onDoubleZero,
+                                    onDecimal = onDecimal,
+                                    onOperator = onOperator,
+                                    onPercent = onPercent,
+                                    onBackspace = onBackspace,
+                                    onClear = onClear,
+                                    onEquals = onEquals,
+                                    keyHeight = fixedKeyHeight,
+                                )
+                            }
                         }
-                        else -> {
-                            (
-                                fadeIn(effects) +
-                                    scaleIn(initialScale = 0.92f, animationSpec = floatSpatial)
-                                ).togetherWith(
-                                fadeOut(effects) +
-                                    scaleOut(targetScale = 0.92f, animationSpec = floatSpatial),
+
+                        CalculatorStage.CATEGORY_PICKER -> {
+                            CategoryPickerDeck(
+                                categories = categories,
+                                selectedCategoryId = uiState.selectedCategoryId,
+                                transactionType = uiState.transactionType,
+                                formattedAmount = uiState.pendingFormattedAmount,
+                                noteText = uiState.noteText,
+                                selectedTimestampMs = uiState.selectedTimestampMs,
+                                instantLogEnabled = instantLogEnabled,
+                                onNoteChanged = onNoteChanged,
+                                onDatePicked = onDatePicked,
+                                onCategoryTapped = onCategoryTapped,
+                                onOpenCreateCategory = { showCreateSheet = true },
+                                onSave = onSavePending,
+                                onBackToCalculator = onBackToCalculator,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
-                    }
-                },
-                label = "calculatorToCategoryStage",
-                modifier = Modifier.fillMaxSize(),
-            ) { stage ->
-                when (stage) {
-                    CalculatorStage.CALCULATOR -> {
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            val spacingTotal = 10.dp * 4
-                            val computedKeyHeight = ((maxHeight - spacingTotal) / 5f).coerceIn(54.dp, 74.dp)
 
-                            CalculatorKeypad(
-                                onDigit = onDigit,
-                                onDoubleZero = onDoubleZero,
-                                onDecimal = onDecimal,
-                                onOperator = onOperator,
-                                onPercent = onPercent,
-                                onBackspace = onBackspace,
-                                onClear = onClear,
-                                onEquals = onEquals,
-                                keyHeight = computedKeyHeight,
+                        CalculatorStage.LOGGED_CELEBRATION -> {
+                            LoggedCelebrationCard(
+                                summary = uiState.lastLoggedSummary,
+                                shapeKey = uiState.lastLoggedShapeKey,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
-                    }
-
-                    CalculatorStage.CATEGORY_PICKER -> {
-                        CategoryPickerDeck(
-                            categories = categories,
-                            selectedCategoryId = uiState.selectedCategoryId,
-                            transactionType = uiState.transactionType,
-                            formattedAmount = uiState.pendingFormattedAmount,
-                            noteText = uiState.noteText,
-                            selectedTimestampMs = uiState.selectedTimestampMs,
-                            instantLogEnabled = instantLogEnabled,
-                            onNoteChanged = onNoteChanged,
-                            onDatePicked = onDatePicked,
-                            onCategoryTapped = onCategoryTapped,
-                            onOpenCreateCategory = { showCreateSheet = true },
-                            onSave = onSavePending,
-                            onBackToCalculator = onBackToCalculator,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    CalculatorStage.LOGGED_CELEBRATION -> {
-                        LoggedCelebrationCard(
-                            summary = uiState.lastLoggedSummary,
-                            shapeKey = uiState.lastLoggedShapeKey,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                     }
                 }
             }
@@ -482,7 +505,7 @@ private fun LoggedCelebrationCard(
     LaunchedEffect(summary) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = motion.slowSpatialSpec(),
+            animationSpec = motion.defaultSpatialSpec(),
         )
     }
 
@@ -495,10 +518,10 @@ private fun LoggedCelebrationCard(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
-                modifier = Modifier.size(116.dp),
+                modifier = Modifier.size(112.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -522,7 +545,7 @@ private fun LoggedCelebrationCard(
             }
 
             Text(
-                text = "Saved to Encrypted Vault",
+                text = "Saved to Vault",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )

@@ -24,10 +24,11 @@ Finter turns everyday expense and income tracking into a single fluid motion:
 
 ## Features
 
-- **Calculator-First Logger**
+- **Dual Calculator & Financial Tracker**
+  - Top-right **Calc / Tracker** toggle to use Finter as a clean standalone calculator or switch seamlessly into financial logging with your active expression intact.
   - `BigDecimal` arithmetic (`+`, `−`, `×`, `÷`) with operator precedence, live expression preview, and context-aware percentages (e.g., `200+15% = 230`, `200−10% = 180`, `200×15% = 30`).
-  - `Expense` / `Income` mode switch, live **Today** spend indicator, optional 120-character notes, date picker, and optional **1-Tap Instant Log**.
-  - Animated Material 3 Expressive stage transitions and shape-morphing save confirmation.
+  - `Expense` / `Income` mode switch, live **Today** spend indicator, optional notes, date picker, and optional **1-Tap Instant Log**.
+  - Fluid GPU-composited transitions and shape-morphing save confirmation.
 
 - **Hardware-Backed Encrypted Vault**
   - **SQLCipher 4** (`AES-256-CBC + HMAC-SHA512`) Room database (`finter_vault.db`).
